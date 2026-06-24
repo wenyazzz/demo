@@ -1,0 +1,62 @@
+"""OpenAI 提供商实现。
+
+调用 OpenAI 官方 chat/completions 接口。
+"""
+import time
+
+import httpx
+
+from app.core.config import settings
+from app.services.ai.base import AIProvider, ChatMessage, ChatResult
+
+
+class OpenAIProvider(AIProvider):
+    """OpenAI 提供商。"""
+
+    name = "openai"
+    default_model = "gpt-4o-mini"
+    api_base = "https://api.openai.com/v1/chat/completions"
+
+    def chat(
+        self,
+        messages: list[ChatMessage],
+        model: str = "",
+        temperature: float = 0.2,
+        timeout: int = 120,
+    ) -> ChatResult:
+        """调用 OpenAI 聊天接口。"""
+        api_key = settings.OPENAI_API_KEY
+        if not api_key:
+            raise ValueError("OpenAI API key 未配置")
+
+        used_model = model or self.default_model
+        payload = {
+            "model": used_model,
+            "messages": [{"role": m.role, "content": m.content} for m in messages],
+            "temperature": temperature,
+        }
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        }
+
+        start = time.time()
+        try:
+            with httpx.Client(timeout=timeout) as client:
+                resp = client.post(self.api_base, json=payload, headers=headers)
+                resp.raise_for_status()
+        except httpx.HTTPError as e:
+            raise RuntimeError(f"OpenAI 调用失败: {e}") from e
+
+        latency_ms = int((time.time() - start) * 1000)
+        data = resp.json()
+
+        content = data["choices"][0]["message"]["content"]
+        usage = data.get("usage", {}) or {}
+        return ChatResult(
+            content=content,
+            prompt_tokens=usage.get("prompt_tokens"),
+            completion_tokens=usage.get("completion_tokens"),
+            latency_ms=latency_ms,
+            model=used_model,
+        )

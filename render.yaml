@@ -1,0 +1,26 @@
+# Render Blueprint 配置文件
+# 详见 https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: repropilot
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      # DeepSeek API Key（在 Render 控制台手动填写，不写入仓库）
+      - key: DEEPSEEK_API_KEY
+        sync: false
+      # 默认 AI 提供商
+      - key: DEFAULT_AI_PROVIDER
+        value: deepseek
+      # 演示环境禁用沙箱（Render 无 Docker-in-Docker）
+      - key: SANDBOX_ENABLED
+        value: "false"
+      # 使用 SQLite（无需 MySQL）
+      - key: MYSQL_HOST
+        value: sqlite
+      # 允许所有来源访问 CORS
+      - key: CORS_ORIGINS
+        value: "*"

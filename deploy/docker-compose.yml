@@ -1,0 +1,86 @@
+# ReproPilot Docker Compose 部署配置（单机）
+# 启动：docker compose up -d
+# 构建/更新沙箱镜像：docker compose --profile sandbox build
+
+services:
+  # ---------- 数据库 ----------
+  mysql:
+    image: mysql:8.0
+    container_name: repropilot-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpass}
+      MYSQL_DATABASE: ${MYSQL_DB:-repropilot}
+      MYSQL_USER: ${MYSQL_USER:-repropilot}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-repropilot}
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-rootpass}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ---------- 后端 API ----------
+  api:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    image: repropilot/backend:latest
+    container_name: repropilot-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DB: ${MYSQL_DB:-repropilot}
+      MYSQL_USER: ${MYSQL_USER:-repropilot}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-repropilot}
+    ports:
+      - "8000:8000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    volumes:
+      # 挂载 Docker Socket，供后端拉起沙箱容器
+      - /var/run/docker.sock:/var/run/docker.sock
+      # 任务工作区持久化（用户上传代码 / Git 克隆产物）
+      - workspace_data:/app/workspace
+
+  # ---------- 前端 Web ----------
+  web:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    image: repropilot/frontend:latest
+    container_name: repropilot-web
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - api
+
+  # ---------- 沙箱镜像（仅构建，不常驻运行） ----------
+  sandbox-node:
+    build:
+      context: ../sandbox/node
+      dockerfile: Dockerfile
+    image: repropilot/sandbox-node:latest
+    profiles: ["sandbox"]
+    command: ["echo", "sandbox-node image built"]
+
+  sandbox-python:
+    build:
+      context: ../sandbox/python
+      dockerfile: Dockerfile
+    image: repropilot/sandbox-python:latest
+    profiles: ["sandbox"]
+    command: ["echo", "sandbox-python image built"]
+
+volumes:
+  mysql_data:
+  workspace_data:
